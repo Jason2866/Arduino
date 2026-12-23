@@ -44,9 +44,15 @@ enum HTTPAuthMethod { BASIC_AUTH, DIGEST_AUTH };
 #endif
 
 #define HTTP_MAX_DATA_WAIT 5000 //ms to wait for the client to send the request
+#define HTTP_MAX_DATA_AVAILABLE_WAIT 30 //ms to wait for the client to send the request when there is another client with data available
 #define HTTP_MAX_POST_WAIT 5000 //ms to wait for POST data to arrive
 #define HTTP_MAX_SEND_WAIT 5000 //ms to wait for data chunk to be ACKed
 #define HTTP_MAX_CLOSE_WAIT 2000 //ms to wait for the client to close the connection
+#ifndef HTTP_MAX_KEEPALIVE_WAIT
+#define HTTP_MAX_KEEPALIVE_WAIT 5000 //ms to keep an idle persistent connection open for the next request
+#endif
+// keepAlive(bool) is available: persistent HTTP/1.1 connections, opt-in per response
+#define ESP8266WEBSERVER_KEEPALIVE 1
 
 #define CONTENT_LENGTH_UNKNOWN ((size_t) -1)
 #define CONTENT_LENGTH_NOT_SET ((size_t) -2)
@@ -100,6 +106,14 @@ public:
   void onNotFound(THandlerFunction fn);  //called when handler is not assigned
   void onFileUpload(THandlerFunction fn); //handle file uploads
   void enableCORS(bool enable);
+  // Keep the connection open after this response for the next request (HTTP/1.1).
+  // Opt-in per response, before the headers are sent. It is reset for every request.
+  // keepAlive() reports the effective state: false for HTTP/1.0, when the client
+  // sent "Connection: close", when the headers were sent with "Connection: close", or after
+  // a failed write. The response must be fully framed (Content-Length or chunked) and the
+  // handler must not stop the client.
+  void keepAlive(bool keepAlive) { _keepAlive = keepAlive; }
+  bool keepAlive() const { return _keepAlive && _keepAliveAllowed; }
 
   const String& uri() const { return _currentUri; }
   HTTPMethod method() const { return _currentMethod; }
@@ -196,6 +210,10 @@ protected:
   void _addRequestHandler(RequestHandlerType* handler);
   void _handleRequest();
   void _finalizeResponse();
+  bool _writeAll(const uint8_t* buf, size_t len, bool pgm);
+  void _abortResponse();
+  void _endChunked();
+  void _sendContentChecked(const uint8_t* content, size_t len, bool pgm);
   bool _parseRequest(ClientType& client);
   void _parseArguments(const String& data);
   int _parseArgumentsPrivate(const String& data, std::function<void(String&,String&,const String&,int,int,int,int)> handler);
@@ -246,6 +264,8 @@ protected:
   String           _hostHeader;
   bool             _chunked;
   bool             _corsEnabled;
+  bool             _keepAlive = false;         // handler asked to keep the connection open
+  bool             _keepAliveAllowed = false;  // request and response still allow it, see keepAlive()
 
   String           _snonce;  // Store noance and opaque for future comparison
   String           _sopaque;

@@ -21,8 +21,16 @@
 #include <debug.h>
 #include <Arduino.h>
 #include <cxxabi.h>
+#include <memory>
 
 using __cxxabiv1::__guard;
+
+#if __GNUC__ >= 15 && !defined(__GXX_RTTI)
+bool std::_Sp_make_shared_tag::_S_eq(const std::type_info&) noexcept
+{
+    return false;
+}
+#endif
 
 // Debugging helper, last allocation which returned NULL
 extern void *umm_last_fail_alloc_addr;
@@ -39,8 +47,13 @@ void *operator new(size_t size)
     if (0 != size && 0 == ret) {
         umm_last_fail_alloc_addr = __builtin_return_address(0);
         umm_last_fail_alloc_size = size;
+        // libstdc++ containers (e.g. std::vector) do not check the return
+        // value of operator new and assume it either succeeds or throws.
+        // Returning nullptr here would cause a NULL dereference; panic()
+        // turns the OOM into a controlled reset with diagnostics instead.
+        panic();
     }
-   return ret;
+    return ret;
 }
 
 void *operator new[](size_t size)
@@ -49,6 +62,7 @@ void *operator new[](size_t size)
     if (0 != size && 0 == ret) {
         umm_last_fail_alloc_addr = __builtin_return_address(0);
         umm_last_fail_alloc_size = size;
+        panic();
     }
     return ret;
 }
@@ -93,3 +107,18 @@ extern "C" void __cxa_guard_abort(__guard* pg)
 
 // TODO: rebuild windows toolchain to make this unnecessary:
 void* __dso_handle;
+
+// GCC 15.x nano libstdc++ references __throw_out_of_range_fmt from
+// std::vector::at() and similar bounds-checked STL accessors, but this symbol
+// is absent from the ESP8266 nano library archive. Without exceptions there is
+// no meaningful way to propagate the error, so we trap instead -- the same
+// observable behaviour as an unhandled std::out_of_range exception on a device
+// with no OS-level unwinding support.
+#if !defined(__cpp_exceptions)
+namespace std {
+  void __throw_out_of_range_fmt(const char*, ...) __attribute__((__noreturn__));
+  void __throw_out_of_range_fmt(const char*, ...) {
+    panic();
+  }
+}
+#endif  // !defined(__cpp_exceptions)

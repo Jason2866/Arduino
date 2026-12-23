@@ -23,6 +23,7 @@
 //This may be used to change user task stack size:
 //#define CONT_STACKSIZE 4096
 #include <Arduino.h>
+#include <exception>
 #include "Schedule.h"
 extern "C" {
 #include "ets_sys.h"
@@ -214,8 +215,12 @@ extern char __eh_frame[];
 }
 
 static void do_global_ctors(void) {
+#ifdef __EXCEPTIONS
+    // Only needed to unwind the stack. Without exceptions this would just
+    // pull the DWARF unwinder of libgcc (> 4 KB flash) into the firmware.
     static struct object ob;
     __register_frame_info( __eh_frame, &ob );
+#endif
 
     void (**p)(void) = &__init_array_end;
     while (p != &__init_array_start)

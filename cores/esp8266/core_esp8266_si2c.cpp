@@ -46,15 +46,18 @@ static inline __attribute__((always_inline)) bool SDA_READ(const int twi_sda)
 }
 static inline __attribute__((always_inline)) void SCL_LOW(const int twi_scl)
 {
-    GPES = (1 << twi_scl);
+//    GPES = (1 << twi_scl);
+    (twi_scl != 16) ? GPES = (1 << twi_scl) : GP16O &= ~1;
 }
 static inline __attribute__((always_inline)) void SCL_HIGH(const int twi_scl)
 {
-    GPEC = (1 << twi_scl);
+//    GPEC = (1 << twi_scl);
+    (twi_scl != 16) ? GPEC = (1 << twi_scl) : GP16O |= 1;
 }
 static inline __attribute__((always_inline)) bool SCL_READ(const int twi_scl)
 {
-    return (GPI & (1 << twi_scl)) != 0;
+//    return (GPI & (1 << twi_scl)) != 0;
+    return (twi_scl != 16) ? (GPI & (1 << twi_scl)) != 0 : (GP16I & 0x01);
 }
 
 
@@ -208,7 +211,12 @@ void Twi::init(unsigned char sda, unsigned char scl)
     twi_sda = sda;
     twi_scl = scl;
     pinMode(twi_sda, INPUT_PULLUP);
-    pinMode(twi_scl, INPUT_PULLUP);
+//    pinMode(twi_scl, INPUT_PULLUP);
+    if (16 == twi_scl) {
+      pinMode(twi_scl, OUTPUT);
+    } else {
+      pinMode(twi_scl, INPUT_PULLUP);
+    }
     twi_setClock(preferred_si2c_clock);
     twi_setClockStretchLimit(150000L); // default value is 150 mS
 }
@@ -229,7 +237,7 @@ void Twi::enableSlave()
     }
 }
 
-void ICACHE_RAM_ATTR Twi::busywait(unsigned int v)
+void Twi::busywait(unsigned int v)
 {
     unsigned int i;
     for (i = 0; i < v; i++)  // loop time is 5 machine cycles: 31.25ns @ 160MHz, 62.5ns @ 80MHz
@@ -474,7 +482,7 @@ void Twi::attachSlaveTxEvent(void (*function)(void))
 // DO NOT INLINE, inlining reply() in combination with compiler optimizations causes function breakup into
 // parts and the ICACHE_RAM_ATTR isn't propagated correctly to all parts, which of course causes crashes.
 // TODO: test with gcc 9.x and if it still fails, disable optimization with -fdisable-ipa-fnsplit
-void ICACHE_RAM_ATTR Twi::reply(uint8_t ack)
+void Twi::reply(uint8_t ack)
 {
     // transmit master read ready signal, with or without ack
     if (ack)
@@ -492,7 +500,7 @@ void ICACHE_RAM_ATTR Twi::reply(uint8_t ack)
 }
 
 
-void ICACHE_RAM_ATTR Twi::releaseBus(void)
+void Twi::releaseBus(void)
 {
     // release bus
     //TWCR = _BV(TWEN) | _BV(TWIE) | _BV(TWEA) | _BV(TWINT);
@@ -505,7 +513,7 @@ void ICACHE_RAM_ATTR Twi::releaseBus(void)
 }
 
 
-void ICACHE_RAM_ATTR Twi::onTwipEvent(uint8_t status)
+void Twi::onTwipEvent(uint8_t status)
 {
     twip_status = status;
     switch (status)
